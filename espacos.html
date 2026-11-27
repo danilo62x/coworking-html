@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Coworking — Espaços &amp; Reservas</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/cw.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="public">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    let filter = 'all';
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon;
+      const visible = filter === 'all' ? Data.SPACE_TYPES : Data.SPACE_TYPES.filter((s) => s.type === filter);
+
+      const allBtn =
+        '<button type="button" data-filter="all" class="inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-medium transition ' +
+        (filter === 'all' ? 'bg-brand-500 text-white' : 'border border-themed text-body hover:bg-gray-50 dark:hover:bg-gray-800') + '">' + icon('layout-grid', { size: 15 }) + ' ' + t('common.all') + '</button>';
+      const typeBtns = Data.SPACE_TYPES_ORDER.map((tp) =>
+        '<button type="button" data-filter="' + tp + '" class="rounded-full px-4 py-2 text-sm font-medium transition ' +
+        (filter === tp ? 'bg-brand-500 text-white' : 'border border-themed text-body hover:bg-gray-50 dark:hover:bg-gray-800') + '">' + t('spaceTypes.' + tp) + '</button>'
+      ).join('');
+
+      document.getElementById('tx-main').innerHTML =
+        '<div class="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">' +
+        '<div class="max-w-2xl"><h1 class="text-3xl font-bold text-heading">' + t('spaces.title') + '</h1><p class="mt-3 text-muted">' + t('spaces.subtitle') + '</p></div>' +
+        '<div class="mt-8 flex flex-wrap gap-2">' + allBtn + typeBtns + '</div>' +
+        '<div class="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">' + visible.map((info) => UI.spaceCard(info)).join('') + '</div>' +
+        '</div>';
+
+      document.querySelectorAll('[data-filter]').forEach((btn) => {
+        btn.addEventListener('click', function () {
+          filter = this.getAttribute('data-filter');
+          window.renderPage();
+        });
+      });
+    };
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

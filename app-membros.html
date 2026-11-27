@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Coworking — Espaços &amp; Reservas</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/cw.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="app" data-guard="true">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    const TABLE_ID = 'mem-table';
+    let editing = null;
+    let detail = null;
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, fmtDate = UI.fmtDate;
+      const st = CW.get();
+      const f = st.memberFilters;
+
+      const planOptions = '<option value="all">' + t('members.allPlans') + '</option>' +
+        st.plans.map((p) => '<option value="' + p.id + '" ' + (String(f.planId) === String(p.id) ? 'selected' : '') + '>' + p.name + '</option>').join('');
+      const statusOptions = '<option value="all">' + t('members.allStatuses') + '</option>' +
+        Query.MEMBER_STATUSES.map((s) => '<option value="' + s + '" ' + (f.status === s ? 'selected' : '') + '>' + t('memberStatuses.' + s) + '</option>').join('');
+
+      const filterChildren =
+        UI.filterSelect({ icon: 'package', attr: 'data-f-plan', options: planOptions }) +
+        UI.filterSelect({ icon: 'filter', attr: 'data-f-status', options: statusOptions });
+
+      const columns = [
+        { key: 'name', header: t('members.name'), render: (mb) =>
+          '<span class="flex items-center gap-2.5">' + UI.avatar({ src: mb.avatar, name: mb.name, size: 'sm' }) + '<span><span class="block font-medium text-heading">' + mb.name + '</span><span class="block text-xs text-muted">' + mb.company + '</span></span></span>' },
+        { key: 'planId', header: t('members.plan'), render: (mb) => { const p = Query.planById(st.plans, mb.planId); return p ? p.name : '—'; } },
+        { key: 'credits', header: t('members.credits'), render: (mb) => '<span class="font-medium text-heading">' + mb.credits + '</span>' },
+        { key: 'since', header: t('members.since'), render: (mb) => fmtDate(mb.since) },
+        { key: 'status', header: t('members.status'), render: (mb) => UI.memberStatusPill(mb.status) },
+        { key: null, header: '', sortable: false, render: (mb) =>
+          '<div class="flex items-center justify-end gap-1"><button type="button" data-detail="' + mb.id + '" class="rounded-lg p-1.5 text-muted hover:bg-gray-100 dark:hover:bg-gray-800" title="' + t('members.openFile') + '">' + icon('eye', { size: 16 }) + '</button>' +
+          '<button type="button" data-edit="' + mb.id + '" class="rounded-lg p-1.5 text-muted hover:bg-gray-100 dark:hover:bg-gray-800" title="' + t('common.edit') + '">' + icon('edit', { size: 16 }) + '</button></div>' },
+      ];
+
+      document.getElementById('page').innerHTML =
+        UI.pageHeader({
+          title: t('members.title'), subtitle: t('members.subtitle'),
+          action: '<button type="button" data-new class="inline-flex h-10 items-center gap-2 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white transition hover:bg-brand-600">' + icon('plus', { size: 16 }) + ' ' + t('members.new') + '</button>',
+        }) +
+        UI.filterBar({ searchPlaceholder: t('members.searchPlaceholder'), searchValue: f.query, children: filterChildren }) +
+        UI.dataTable({ id: TABLE_ID, columns: columns, rows: [], pageSize: 10, searchable: false }) +
+        UI.modal('mem-modal', {}) +
+        UI.drawer('mem-drawer', {});
+
+      refreshRows();
+      wireEvents();
+    };
+
+    function refreshRows() {
+      const st = CW.get();
+      UI.setTableRows(TABLE_ID, Query.filterMembers(st.members, st.memberFilters));
+    }
+
+    function wireEvents() {
+      document.querySelector('[data-new]').addEventListener('click', () => openModal(null));
+      const search = document.querySelector('[data-filter-search]');
+      if (search) search.addEventListener('input', function () { CW.setMemberFilters({ query: this.value }); refreshRows(); });
+      const fPlan = document.querySelector('[data-f-plan]');
+      if (fPlan) fPlan.addEventListener('change', function () { CW.setMemberFilters({ planId: this.value === 'all' ? 'all' : Number(this.value) }); refreshRows(); });
+      const fStatus = document.querySelector('[data-f-status]');
+      if (fStatus) fStatus.addEventListener('change', function () { CW.setMemberFilters({ status: this.value }); refreshRows(); });
+      const clear = document.querySelector('[data-filter-clear]');
+      if (clear) clear.addEventListener('click', function () { CW.setMemberFilters({ planId: 'all', status: 'all', query: '' }); window.renderPage(); });
+
+      document.getElementById(TABLE_ID).addEventListener('click', function (e) {
+        const det = e.target.closest('[data-detail]');
+        const ed = e.target.closest('[data-edit]');
+        if (det) openDetail(Number(det.getAttribute('data-detail')));
+        if (ed) openModal(Number(ed.getAttribute('data-edit')));
+      });
+    }
+
+    function openModal(id) {
+      const t = UI.t, st = CW.get();
+      editing = id ? st.members.find((mb) => mb.id === id) : null;
+      const field = 'focus-ring w-full rounded-lg border border-themed bg-transparent px-3.5 py-2.5 text-sm text-body';
+      const planOpts = st.plans.map((p) => '<option value="' + p.id + '" ' + (editing && editing.planId === p.id ? 'selected' : '') + '>' + p.name + '</option>').join('');
+      const statusOpts = Query.MEMBER_STATUSES.map((s) => '<option value="' + s + '" ' + (editing && editing.status === s ? 'selected' : '') + '>' + t('memberStatuses.' + s) + '</option>').join('');
+
+      const body =
+        '<form data-mem-form class="space-y-4"><div class="grid grid-cols-2 gap-4">' +
+        '<div><label class="mb-1.5 block text-sm font-medium text-heading">' + t('members.name') + '</label><input name="name" value="' + (editing ? editing.name : '') + '" class="' + field + '"/></div>' +
+        '<div><label class="mb-1.5 block text-sm font-medium text-heading">' + t('members.company') + '</label><input name="company" value="' + (editing ? editing.company : '') + '" class="' + field + '"/></div>' +
+        '<div><label class="mb-1.5 block text-sm font-medium text-heading">' + t('members.email') + '</label><input name="email" type="email" value="' + (editing ? editing.email : '') + '" class="' + field + '"/></div>' +
+        '<div><label class="mb-1.5 block text-sm font-medium text-heading">' + t('members.phone') + '</label><input name="phone" value="' + (editing ? editing.phone : '') + '" class="' + field + '"/></div>' +
+        '<div><label class="mb-1.5 block text-sm font-medium text-heading">' + t('members.plan') + '</label><select name="planId" class="' + field + '">' + planOpts + '</select></div>' +
+        '<div><label class="mb-1.5 block text-sm font-medium text-heading">' + t('members.status') + '</label><select name="status" class="' + field + '">' + statusOpts + '</select></div>' +
+        '</div></form>';
+      const footer =
+        '<button type="button" data-modal-close class="h-10 rounded-lg border border-themed px-4 text-sm font-medium text-body">' + t('common.cancel') + '</button>' +
+        '<button type="button" data-save class="h-10 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white hover:bg-brand-600">' + t('common.save') + '</button>';
+
+      const el = document.getElementById('mem-modal');
+      el.outerHTML = UI.modal('mem-modal', { title: editing ? t('members.edit') : t('members.new'), body: body, footer: footer });
+      UI.openModal('mem-modal');
+      document.querySelector('#mem-modal [data-save]').addEventListener('click', saveMember);
+    }
+
+    function saveMember() {
+      const t = UI.t, st = CW.get();
+      const form = document.querySelector('[data-mem-form]');
+      const name = form.name.value.trim();
+      const email = form.email.value.trim();
+      if (!name || !email) { UI.notify(t('members.fillRequired'), 'error'); return; }
+      const planId = Number(form.planId.value);
+      const plan = Query.planById(st.plans, planId);
+      const patch = { name, company: form.company.value.trim(), email, phone: form.phone.value.trim(), planId, status: form.status.value };
+      if (editing) {
+        CW.updateMember(editing.id, patch);
+        UI.notify(t('members.updated'), 'success');
+      } else {
+        CW.addMember({ ...patch, credits: plan ? plan.credits : 0 });
+        UI.notify(t('members.created'), 'success');
+      }
+      UI.closeModal('mem-modal');
+      refreshRows();
+    }
+
+    function openDetail(id) {
+      const t = UI.t, fmt = UI.fmt, fmtDate = UI.fmtDate, st = CW.get();
+      detail = st.members.find((mb) => mb.id === id);
+      if (!detail) return;
+      const plan = Query.planById(st.plans, detail.planId);
+      const memberRes = Query.reservationsForMember(st.reservations, detail.id);
+      const recent = memberRes.slice(0, 5);
+      const invoices = Query.invoicesForMember(st.invoices, detail.id);
+
+      const recentHtml = recent.length === 0
+        ? '<p class="text-muted">' + t('members.noReservations') + '</p>'
+        : '<ul class="divide-y divide-themed">' + recent.map((r) => {
+            const s = Query.spaceById(st.spaces, r.spaceId);
+            return '<li class="flex items-center justify-between py-2"><span class="text-body">' + (s ? s.name : '') + '</span><div class="flex items-center gap-2"><span class="text-muted">' + fmtDate(r.start) + '</span>' + UI.statusPill(r.status) + '</div></li>';
+          }).join('') + '</ul>';
+
+      const invHtml = '<ul class="divide-y divide-themed">' + invoices.map((inv) =>
+        '<li class="flex items-center justify-between py-2"><span class="text-body">' + inv.reference + '</span><div class="flex items-center gap-2"><span class="font-medium text-heading">' + fmt(inv.amount) + '</span>' + UI.badge(t('invoiceStatuses.' + inv.status), UI.invoiceColor(inv.status), { dot: true }) + '</div></li>'
+      ).join('') + '</ul>';
+
+      const body =
+        '<div class="space-y-6 text-sm"><div class="flex items-center gap-4">' + UI.avatar({ src: detail.avatar, name: detail.name, size: 'xl', status: detail.status === 'ativo' ? 'online' : 'offline' }) +
+        '<div class="flex-1"><div class="flex items-center gap-2">' + UI.memberStatusPill(detail.status) + UI.badge(plan ? plan.name : '', 'brand') + '</div><p class="mt-2 text-muted">' + detail.email + '</p><p class="text-muted">' + detail.phone + '</p></div></div>' +
+        '<div class="grid grid-cols-3 gap-3">' +
+        '<div class="rounded-xl border border-themed p-3 text-center"><p class="text-xs text-muted">' + t('members.credits') + '</p><p class="text-lg font-bold text-heading">' + detail.credits + '</p></div>' +
+        '<div class="rounded-xl border border-themed p-3 text-center"><p class="text-xs text-muted">' + t('members.reservationsLabel') + '</p><p class="text-lg font-bold text-heading">' + memberRes.length + '</p></div>' +
+        '<div class="rounded-xl border border-themed p-3 text-center"><p class="text-xs text-muted">' + t('members.since') + '</p><p class="text-sm font-bold text-heading">' + fmtDate(detail.since) + '</p></div></div>' +
+        '<div><h4 class="mb-2 font-semibold text-heading">' + t('members.recentReservations') + '</h4>' + recentHtml + '</div>' +
+        '<div><h4 class="mb-2 font-semibold text-heading">' + t('members.invoices') + '</h4>' + invHtml + '</div></div>';
+
+      const el = document.getElementById('mem-drawer');
+      el.outerHTML = UI.drawer('mem-drawer', { title: detail.name, subtitle: detail.company, width: 'lg', body: body });
+      UI.openDrawer('mem-drawer');
+    }
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

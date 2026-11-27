@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Coworking — Espaços &amp; Reservas</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/cw.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="app" data-guard="true">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    const TABLE_ID = 'res-table';
+    let editing = null;
+    let detail = null;
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, fmt = UI.fmt, fmtDate = UI.fmtDate, fmtTime = UI.fmtTime;
+      const st = CW.get();
+      const f = st.reservationFilters;
+
+      const spaceOptions = '<option value="all">' + t('reservations.allSpaces') + '</option>' +
+        st.spaces.map((s) => '<option value="' + s.id + '" ' + (String(f.spaceId) === String(s.id) ? 'selected' : '') + '>' + s.name + '</option>').join('');
+      const statusOptions = '<option value="all">' + t('reservations.allStatuses') + '</option>' +
+        Query.RESERVATION_STATUSES.map((s) => '<option value="' + s + '" ' + (f.status === s ? 'selected' : '') + '>' + t('reservationStatuses.' + s) + '</option>').join('');
+
+      const filterChildren =
+        UI.filterSelect({ icon: 'layout-grid', attr: 'data-f-space', options: spaceOptions }) +
+        UI.filterSelect({ icon: 'filter', attr: 'data-f-status', options: statusOptions });
+
+      const columns = [
+        { key: 'spaceId', header: t('reservations.space'), render: (r) => { const s = Query.spaceById(st.spaces, r.spaceId); return '<span class="font-medium text-heading">' + (s ? s.name : '') + '</span>'; } },
+        { key: 'memberId', header: t('reservations.member'), render: (r) => { const mb = Query.memberById(st.members, r.memberId); return '<span class="flex items-center gap-2">' + UI.avatar({ src: mb && mb.avatar, name: mb && mb.name, size: 'xs' }) + (mb ? mb.name : '') + '</span>'; } },
+        { key: 'start', header: t('reservations.when'), render: (r) => '<span class="whitespace-nowrap">' + fmtDate(r.start) + ' · ' + fmtTime(r.start) + '–' + fmtTime(r.end) + '</span>' },
+        { key: 'value', header: t('reservations.value'), render: (r) => fmt(r.value) },
+        { key: 'status', header: t('reservations.status'), render: (r) => UI.statusPill(r.status) },
+        { key: null, header: '', sortable: false, render: (r) =>
+          '<div class="flex items-center justify-end gap-1"><button type="button" data-detail="' + r.id + '" class="rounded-lg p-1.5 text-muted hover:bg-gray-100 dark:hover:bg-gray-800" title="' + t('common.viewDetails') + '">' + icon('eye', { size: 16 }) + '</button>' +
+          '<button type="button" data-edit="' + r.id + '" class="rounded-lg p-1.5 text-muted hover:bg-gray-100 dark:hover:bg-gray-800" title="' + t('common.edit') + '">' + icon('edit', { size: 16 }) + '</button></div>' },
+      ];
+
+      document.getElementById('page').innerHTML =
+        UI.pageHeader({
+          title: t('reservations.title'), subtitle: t('reservations.subtitle'),
+          action: '<button type="button" data-new class="inline-flex h-10 items-center gap-2 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white transition hover:bg-brand-600">' + icon('plus', { size: 16 }) + ' ' + t('reservations.new') + '</button>',
+        }) +
+        UI.filterBar({ searchPlaceholder: t('reservations.searchPlaceholder'), searchValue: f.query, children: filterChildren }) +
+        UI.dataTable({ id: TABLE_ID, columns: columns, rows: [], pageSize: 10, searchable: false }) +
+        UI.modal('res-modal', {}) +
+        UI.drawer('res-drawer', {});
+
+      refreshRows();
+      wireEvents();
+    };
+
+    function refreshRows() {
+      const st = CW.get();
+      const rows = Query.filterReservations(st.reservations, st.reservationFilters, st.spaces, st.members);
+      UI.setTableRows(TABLE_ID, rows);
+    }
+
+    function wireEvents() {
+      const t = UI.t;
+      document.querySelector('[data-new]').addEventListener('click', () => openModal(null));
+      const search = document.querySelector('[data-filter-search]');
+      if (search) search.addEventListener('input', function () { CW.setReservationFilters({ query: this.value }); refreshRows(); });
+      const fSpace = document.querySelector('[data-f-space]');
+      if (fSpace) fSpace.addEventListener('change', function () { CW.setReservationFilters({ spaceId: this.value === 'all' ? 'all' : Number(this.value) }); refreshRows(); });
+      const fStatus = document.querySelector('[data-f-status]');
+      if (fStatus) fStatus.addEventListener('change', function () { CW.setReservationFilters({ status: this.value }); refreshRows(); });
+      const clear = document.querySelector('[data-filter-clear]');
+      if (clear) clear.addEventListener('click', function () { CW.setReservationFilters({ spaceId: 'all', status: 'all', from: '', to: '', query: '' }); window.renderPage(); });
+
+      document.getElementById(TABLE_ID).addEventListener('click', function (e) {
+        const det = e.target.closest('[data-detail]');
+        const ed = e.target.closest('[data-edit]');
+        if (det) openDetail(Number(det.getAttribute('data-detail')));
+        if (ed) openModal(Number(ed.getAttribute('data-edit')));
+      });
+    }
+
+    function openModal(id) {
+      const t = UI.t, st = CW.get();
+      editing = id ? st.reservations.find((r) => r.id === id) : null;
+      const field = 'focus-ring w-full rounded-lg border border-themed bg-transparent px-3.5 py-2.5 text-sm text-body';
+      const spaceOpts = st.spaces.map((s) => '<option value="' + s.id + '" ' + (editing && editing.spaceId === s.id ? 'selected' : '') + '>' + s.name + '</option>').join('');
+      const memberOpts = st.members.map((mb) => '<option value="' + mb.id + '" ' + (editing && editing.memberId === mb.id ? 'selected' : '') + '>' + mb.name + '</option>').join('');
+      const statusOpts = Query.RESERVATION_STATUSES.map((s) => '<option value="' + s + '" ' + (editing && editing.status === s ? 'selected' : '') + '>' + t('reservationStatuses.' + s) + '</option>').join('');
+      const startVal = editing ? new Date(editing.start).toISOString().slice(0, 16) : '';
+      const durVal = editing ? Query.hoursBetween(editing.start, editing.end) : 2;
+
+      const body =
+        '<form data-res-form class="space-y-4">' +
+        '<div><label class="mb-1.5 block text-sm font-medium text-heading">' + t('reservations.space') + '</label><select name="spaceId" class="' + field + '">' + spaceOpts + '</select></div>' +
+        '<div><label class="mb-1.5 block text-sm font-medium text-heading">' + t('reservations.member') + '</label><select name="memberId" class="' + field + '">' + memberOpts + '</select></div>' +
+        '<div class="grid grid-cols-2 gap-4"><div><label class="mb-1.5 block text-sm font-medium text-heading">' + t('reservations.start') + '</label><input name="start" type="datetime-local" value="' + startVal + '" class="' + field + '"/></div>' +
+        '<div><label class="mb-1.5 block text-sm font-medium text-heading">' + t('reservations.duration') + '</label><input name="duration" type="number" min="1" value="' + durVal + '" class="' + field + '"/></div></div>' +
+        '<div><label class="mb-1.5 block text-sm font-medium text-heading">' + t('reservations.status') + '</label><select name="status" class="' + field + '">' + statusOpts + '</select></div>' +
+        '</form>';
+      const footer =
+        '<button type="button" data-modal-close class="h-10 rounded-lg border border-themed px-4 text-sm font-medium text-body">' + t('common.cancel') + '</button>' +
+        '<button type="button" data-save class="h-10 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white hover:bg-brand-600">' + t('common.save') + '</button>';
+
+      const el = document.getElementById('res-modal');
+      el.outerHTML = UI.modal('res-modal', { title: editing ? t('reservations.edit') : t('reservations.new'), body: body, footer: footer });
+      UI.openModal('res-modal');
+      document.querySelector('#res-modal [data-save]').addEventListener('click', saveReservation);
+    }
+
+    function saveReservation() {
+      const t = UI.t, st = CW.get();
+      const form = document.querySelector('[data-res-form]');
+      const spaceId = Number(form.spaceId.value);
+      const memberId = Number(form.memberId.value);
+      const startStr = form.start.value;
+      const duration = Math.max(1, Number(form.duration.value) || 1);
+      const status = form.status.value;
+      if (!spaceId || !memberId || !startStr) { UI.notify(t('reservations.fillRequired'), 'error'); return; }
+      const space = Query.spaceById(st.spaces, spaceId);
+      const start = new Date(startStr);
+      const end = new Date(start); end.setHours(end.getHours() + duration);
+      const value = space.priceUnit === 'hora' ? space.price * duration : space.price;
+
+      if (editing) {
+        CW.updateReservation(editing.id, { spaceId, memberId, start: start.toISOString(), end: end.toISOString(), status, value });
+        UI.notify(t('reservations.updated'), 'success');
+      } else {
+        CW.createReservation({ spaceId, memberId, start: start.toISOString(), end: end.toISOString(), status, value, checkedIn: status === 'em-uso' || status === 'concluida', notes: '' });
+        UI.notify(t('reservations.created'), 'success');
+      }
+      UI.closeModal('res-modal');
+      refreshRows();
+    }
+
+    function openDetail(id) {
+      const t = UI.t, fmt = UI.fmt, fmtDate = UI.fmtDate, fmtTime = UI.fmtTime, st = CW.get();
+      detail = st.reservations.find((r) => r.id === id);
+      if (!detail) return;
+      const space = Query.spaceById(st.spaces, detail.spaceId);
+      const member = Query.memberById(st.members, detail.memberId);
+
+      const body =
+        '<div class="space-y-5 text-sm"><div class="flex items-center gap-3">' + UI.avatar({ src: member && member.avatar, name: member && member.name, size: 'lg' }) +
+        '<div><p class="font-semibold text-heading">' + (member ? member.name : '') + '</p><p class="text-muted">' + (member ? member.company : '') + '</p></div></div>' +
+        '<dl class="space-y-3">' +
+        '<div class="flex justify-between"><dt class="text-muted">' + t('reservations.when') + '</dt><dd class="font-medium text-heading">' + fmtTime(detail.start) + '–' + fmtTime(detail.end) + '</dd></div>' +
+        '<div class="flex justify-between"><dt class="text-muted">' + t('reservations.status') + '</dt><dd>' + UI.statusPill(detail.status) + '</dd></div>' +
+        '<div class="flex justify-between"><dt class="text-muted">' + t('reservations.value') + '</dt><dd class="font-semibold text-heading">' + fmt(detail.value) + '</dd></div>' +
+        '<div class="flex justify-between"><dt class="text-muted">' + t('reservations.checkInStatus') + '</dt><dd class="font-medium text-heading">' + (detail.checkedIn ? t('common.yes') : t('common.no')) + '</dd></div>' +
+        '</dl></div>';
+
+      let footer = '<div class="flex w-full items-center justify-between gap-2">';
+      if (!detail.checkedIn && detail.status !== 'cancelada' && detail.status !== 'concluida') {
+        footer += '<button type="button" data-checkin class="inline-flex items-center gap-1.5 rounded-lg bg-success-500 px-3 py-2 text-sm font-medium text-white transition hover:bg-success-600">' + UI.icon('check-circle', { size: 16 }) + ' ' + t('reservations.checkIn') + '</button>';
+      }
+      if (detail.status !== 'cancelada') {
+        footer += '<button type="button" data-cancel class="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-themed px-3 py-2 text-sm font-medium text-error-600 transition hover:bg-error-50 dark:hover:bg-error-500/10">' + t('reservations.cancel') + '</button>';
+      }
+      footer += '</div>';
+
+      const el = document.getElementById('res-drawer');
+      el.outerHTML = UI.drawer('res-drawer', { title: space ? space.name : '', subtitle: fmtDate(detail.start), body: body, footer: footer });
+      UI.openDrawer('res-drawer');
+
+      const ci = document.querySelector('#res-drawer [data-checkin]');
+      if (ci) ci.addEventListener('click', function () { CW.checkIn(detail.id); UI.notify(t('reservations.checkedIn'), 'success'); UI.closeDrawer('res-drawer'); refreshRows(); });
+      const cancel = document.querySelector('#res-drawer [data-cancel]');
+      if (cancel) cancel.addEventListener('click', function () { CW.setReservationStatus(detail.id, 'cancelada'); UI.notify(t('reservations.cancelled'), 'success'); UI.closeDrawer('res-drawer'); refreshRows(); });
+    }
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

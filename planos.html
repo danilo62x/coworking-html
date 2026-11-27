@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Coworking — Espaços &amp; Reservas</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/cw.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="public">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    const COMPARE_ROWS = ['credits', 'fixedDesk', 'meetingHours', 'lockers', 'mail', 'parking', 'support24'];
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, fmt = UI.fmt;
+      const plans = CW.get().plans;
+
+      const cards = plans.map((plan) => UI.planCard(plan,
+        '<a href="contato.html" class="flex h-11 w-full items-center justify-center rounded-lg text-sm font-medium transition ' + (plan.featured ? 'bg-brand-500 text-white hover:bg-brand-600' : 'border border-themed text-body hover:bg-gray-50 dark:hover:bg-gray-800') + '">' + t('plans.choose') + '</a>'
+      )).join('');
+
+      const hasFeature = (plan, key) => key === 'credits' ? String(plan.credits) : plan.benefits.includes(key);
+
+      const head = '<tr class="border-b border-themed"><th class="px-5 py-4 font-medium text-muted">' + t('plans.compareTitle') + '</th>' +
+        plans.map((p) => '<th class="px-5 py-4 text-center font-semibold text-heading">' + p.name + '<span class="block text-xs font-normal text-muted">' + fmt(p.price) + '/' + t('priceUnits.' + p.priceUnit) + '</span></th>').join('') + '</tr>';
+
+      const rows = COMPARE_ROWS.map((row) =>
+        '<tr class="border-b border-themed last:border-0"><td class="px-5 py-3 text-body">' + t('planBenefits.' + row) + '</td>' +
+        plans.map((p) => {
+          const val = hasFeature(p, row);
+          const cell = typeof val === 'string'
+            ? '<span class="font-medium text-heading">' + val + '</span>'
+            : val ? icon('check', { size: 18, strokeWidth: 2.4, className: 'mx-auto text-success-500' }) : icon('minus', { size: 16, className: 'mx-auto text-gray-300 dark:text-gray-600' });
+          return '<td class="px-5 py-3 text-center">' + cell + '</td>';
+        }).join('') + '</tr>'
+      ).join('');
+
+      document.getElementById('tx-main').innerHTML =
+        '<div class="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">' +
+        '<div class="mx-auto max-w-2xl text-center"><h1 class="text-3xl font-bold text-heading">' + t('plans.title') + '</h1><p class="mt-3 text-muted">' + t('plans.subtitle') + '</p></div>' +
+        '<div class="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-4">' + cards + '</div>' +
+        '<div class="surface-card mt-14 overflow-x-auto rounded-2xl border"><table class="w-full text-left text-sm"><thead>' + head + '</thead><tbody>' + rows + '</tbody></table></div>' +
+        '</div>';
+    };
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

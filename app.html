@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Coworking — Espaços &amp; Reservas</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="https://cdn.jsdelivr.net/npm/apexcharts@3.49.1/dist/apexcharts.min.js"></script>
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/cw.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="app" data-guard="true">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    let charts = [];
+
+    window.renderPage = function () {
+      const t = UI.t, fmt = UI.fmt;
+      const st = CW.get();
+      const user = Auth.getUser();
+      const m = Query.computeMetrics(st.spaces, st.reservations, st.members, st.invoices);
+      const today = Query.todayReservations(st.reservations);
+      const mostUsed = Query.mostUsedSpaces(st.reservations, st.spaces, 5);
+
+      const kpis =
+        UI.kpiCard({ title: t('dashboard.kpis.occupancy'), value: m.occupancy + '%', icon: 'layout-grid', accent: 'brand', trend: 'up', trendValue: '5%' }) +
+        UI.kpiCard({ title: t('dashboard.kpis.activeMembers'), value: m.activeMembers, icon: 'users', accent: 'info', trend: 'up', trendValue: '3%' }) +
+        UI.kpiCard({ title: t('dashboard.kpis.todayReservations'), value: m.todayReservations, icon: 'calendar', accent: 'warning' }) +
+        UI.kpiCard({ title: t('dashboard.kpis.revenue'), value: fmt(m.revenue), icon: 'dollar', accent: 'success', trend: 'up', trendValue: '9%' });
+
+      const todayList = today.length === 0
+        ? UI.emptyState({ icon: 'calendar', title: t('dashboard.noToday') })
+        : '<ul class="mt-2 divide-y divide-themed">' + today.map((r) => '<li>' + UI.reservationRow(r) + '</li>').join('') + '</ul>';
+
+      const mostUsedList = '<ul class="mt-4 space-y-3">' + mostUsed.map((x, i) =>
+        '<li class="flex items-center gap-3"><span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-sm font-bold text-brand-600 dark:bg-brand-500/15 dark:text-brand-400">' + (i + 1) + '</span>' +
+        '<div class="min-w-0 flex-1"><p class="truncate text-sm font-medium text-heading">' + x.space.name + '</p><p class="text-xs text-muted">' + t('spaceTypes.' + x.space.type) + '</p></div>' +
+        '<span class="text-sm font-semibold text-brand-600 dark:text-brand-400">' + x.count + ' ' + t('dashboard.usesLabel') + '</span></li>'
+      ).join('') + '</ul>';
+
+      document.getElementById('page').innerHTML =
+        UI.pageHeader({ title: t('dashboard.title'), subtitle: t('dashboard.welcome', { name: (user && user.name) || '' }) }) +
+        '<div class="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">' + kpis + '</div>' +
+        '<div class="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-3">' +
+        '<div class="surface-card rounded-2xl border p-5 xl:col-span-2"><h3 class="text-base font-semibold text-heading">' + t('dashboard.occupancyTitle') + '</h3><p class="text-sm text-muted">' + t('dashboard.occupancySubtitle') + '</p><div class="mt-4" id="chart-occupancy"></div></div>' +
+        '<div class="surface-card rounded-2xl border p-5"><h3 class="text-base font-semibold text-heading">' + t('dashboard.byTypeTitle') + '</h3><div class="mt-4" id="chart-type"></div></div>' +
+        '</div>' +
+        '<div class="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-3">' +
+        '<div class="surface-card rounded-2xl border p-5 xl:col-span-2"><div class="flex items-center justify-between"><h3 class="text-base font-semibold text-heading">' + t('dashboard.todayTitle') + '</h3><a href="app-reservas.html" class="text-sm font-medium text-brand-600 hover:text-brand-700">' + t('common.viewAll') + '</a></div>' + todayList + '</div>' +
+        '<div class="surface-card rounded-2xl border p-5"><div class="flex items-center justify-between"><h3 class="text-base font-semibold text-heading">' + t('dashboard.mostUsedTitle') + '</h3><a href="app-mapa.html" class="text-sm font-medium text-brand-600 hover:text-brand-700">' + t('common.viewAll') + '</a></div>' + mostUsedList + '</div>' +
+        '</div>';
+
+      document.querySelectorAll('[data-res-row]').forEach((b) => b.addEventListener('click', function () { window.location.href = 'app-reservas.html'; }));
+      renderCharts();
+    };
+
+    function renderCharts() {
+      if (typeof ApexCharts === 'undefined') return;
+      charts.forEach((c) => c.destroy());
+      charts = [];
+      const t = UI.t;
+      const st = CW.get();
+      const dark = UIState.get().darkMode;
+      const baseText = dark ? '#98a2b3' : '#667085';
+      const grid = dark ? '#1f2937' : '#e4e7ec';
+      const common = {
+        chart: { fontFamily: 'Outfit, sans-serif', toolbar: { show: false }, foreColor: baseText },
+        grid: { borderColor: grid, strokeDashArray: 3 },
+        dataLabels: { enabled: false },
+        tooltip: { theme: dark ? 'dark' : 'light' },
+      };
+      const S = Data.OCCUPANCY_SERIES;
+      const byType = Query.countByType(st.spaces);
+
+      const occEl = document.getElementById('chart-occupancy');
+      if (occEl) {
+        const c = new ApexCharts(occEl, Object.assign({}, common, {
+          chart: Object.assign({}, common.chart, { type: 'area', height: 300 }),
+          series: [{ name: t('dashboard.legendOccupancy'), data: S.occupancy }],
+          xaxis: { categories: S.categories },
+          yaxis: { max: 100, labels: { formatter: (v) => Math.round(v) + '%' } },
+          fill: { type: 'gradient', gradient: { opacityFrom: 0.4, opacityTo: 0.05 } },
+          stroke: { curve: 'smooth', width: 3 },
+          colors: ['#465fff'],
+        }));
+        c.render(); charts.push(c);
+      }
+
+      const typeEl = document.getElementById('chart-type');
+      if (typeEl) {
+        const c = new ApexCharts(typeEl, Object.assign({}, common, {
+          chart: Object.assign({}, common.chart, { type: 'donut', height: 300 }),
+          series: byType.map((x) => x.count),
+          labels: byType.map((x) => t('spaceTypes.' + x.type)),
+          legend: { position: 'bottom' },
+          dataLabels: { enabled: true },
+          colors: ['#465fff', '#12b76a', '#f79009', '#0ba5ec', '#f04438'],
+          plotOptions: { pie: { donut: { size: '62%' } } },
+        }));
+        c.render(); charts.push(c);
+      }
+    }
+
+    window.onThemeChange = renderCharts;
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

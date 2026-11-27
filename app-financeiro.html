@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Coworking — Espaços &amp; Reservas</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/cw.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="app" data-guard="true">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    const TABLE_ID = 'fin-table';
+
+    window.renderPage = function () {
+      const t = UI.t, fmt = UI.fmt, fmtDate = UI.fmtDate;
+      const st = CW.get();
+      const totals = Query.invoiceTotals(st.invoices);
+
+      const kpis =
+        UI.kpiCard({ title: t('finance.paid'), value: fmt(totals.paid), icon: 'check-circle', accent: 'success' }) +
+        UI.kpiCard({ title: t('finance.pending'), value: fmt(totals.pending), icon: 'clock', accent: 'warning' }) +
+        UI.kpiCard({ title: t('finance.overdue'), value: fmt(totals.overdue), icon: 'info', accent: 'error' });
+
+      const memberName = (id) => { const m = Query.memberById(st.members, id); return m ? m.name : ''; };
+      const columns = [
+        { key: 'memberId', header: t('finance.member'), render: (inv) => { const m = Query.memberById(st.members, inv.memberId); return '<span class="flex items-center gap-2">' + UI.avatar({ src: m && m.avatar, name: m && m.name, size: 'xs' }) + (m ? m.name : '') + '</span>'; } },
+        { key: 'planId', header: t('finance.plan'), render: (inv) => { const p = Query.planById(st.plans, inv.planId); return p ? p.name : '—'; } },
+        { key: 'reference', header: t('finance.reference') },
+        { key: 'dueDate', header: t('finance.dueDate'), render: (inv) => fmtDate(inv.dueDate) },
+        { key: 'amount', header: t('finance.amount'), render: (inv) => fmt(inv.amount) },
+        { key: 'status', header: t('finance.status'), render: (inv) => UI.badge(t('invoiceStatuses.' + inv.status), UI.invoiceColor(inv.status), { dot: true }) },
+      ];
+      // Allow searching by member name
+      const rows = st.invoices.map((inv) => Object.assign({ _member: memberName(inv.memberId) }, inv));
+
+      document.getElementById('page').innerHTML =
+        UI.pageHeader({ title: t('finance.title'), subtitle: t('finance.subtitle') }) +
+        '<div class="mb-6 grid grid-cols-1 gap-5 sm:grid-cols-3">' + kpis + '</div>' +
+        UI.dataTable({ id: TABLE_ID, columns: columns, rows: rows, pageSize: 12, searchKeys: ['_member', 'reference'] });
+
+      UI.renderTable(TABLE_ID);
+    };
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Coworking — Espaços &amp; Reservas</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/cw.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="public">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    let gallery = 0;
+    let step = 0;
+    let initialized = false;
+
+    function currentSlug() {
+      return new URLSearchParams(window.location.search).get('slug');
+    }
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon, fmt = UI.fmt;
+      const st = CW.get();
+      const slug = currentSlug();
+      const space = slug ? Query.spaceBySlug(st.spaces, slug) : undefined;
+      const draft = CW.Booking.get();
+
+      if (!space) {
+        document.getElementById('tx-main').innerHTML =
+          '<div class="mx-auto max-w-3xl px-4 py-20">' + UI.emptyState({
+            icon: 'layout-grid', title: t('spaces.notFound'), description: t('spaces.notFoundDesc'),
+            action: '<a href="espacos.html" class="inline-flex h-11 items-center gap-2 rounded-lg bg-brand-500 px-5 text-sm font-medium text-white">' + t('spaces.backToSpaces') + '</a>',
+          }) + '</div>';
+        return;
+      }
+
+      if (!initialized) {
+        CW.Booking.setSpace(space.id);
+        step = 0;
+        initialized = true;
+      }
+
+      const canProceed = space.priceUnit === 'dia' ? Boolean(draft.date) : Boolean(draft.date && draft.startTime);
+
+      const thumbs = space.photos.map((p, i) =>
+        '<button type="button" data-thumb="' + i + '" class="overflow-hidden rounded-lg border-2 transition ' + (i === gallery ? 'border-brand-500' : 'border-transparent') + '"><img src="' + p + '" alt="" class="h-16 w-24 object-cover"/></button>'
+      ).join('');
+
+      const amenities = space.amenities.map((a) =>
+        '<span class="flex items-center gap-2 rounded-lg border border-themed px-3 py-2 text-sm text-body">' + icon(UI.AMENITY_ICON[a] || 'check', { size: 16, className: 'text-brand-500' }) + ' ' + t('amenities.' + a) + '</span>'
+      ).join('');
+
+      let bookingCol = '';
+      if (step === 0) {
+        bookingCol =
+          '<div class="space-y-4">' + UI.bookingWidget({ space: space, date: draft.date, startTime: draft.startTime, duration: draft.duration }) +
+          '<button type="button" data-continue ' + (canProceed ? '' : 'disabled') + ' class="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-brand-500 text-sm font-medium text-white transition hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-50">' + t('booking.continue') + ' ' + icon('arrow-right', { size: 16 }) + '</button></div>';
+      } else if (step === 1) {
+        const field = 'focus-ring w-full rounded-lg border border-themed bg-transparent px-3.5 py-2.5 text-sm text-body';
+        bookingCol =
+          '<div class="surface-card space-y-4 rounded-2xl border p-5"><h3 class="text-base font-semibold text-heading">' + t('booking.yourData') + '</h3>' +
+          '<input data-c-name placeholder="' + t('booking.fullName') + '" value="' + (draft.contact.name || '') + '" class="' + field + '"/>' +
+          '<input data-c-email type="email" placeholder="' + t('booking.email') + '" value="' + (draft.contact.email || '') + '" class="' + field + '"/>' +
+          '<input data-c-phone placeholder="' + t('booking.phone') + '" value="' + (draft.contact.phone || '') + '" class="' + field + '"/>' +
+          '<input data-c-company placeholder="' + t('booking.company') + '" value="' + (draft.contact.company || '') + '" class="' + field + '"/>' +
+          '<textarea data-c-notes placeholder="' + t('booking.notes') + '" rows="3" class="' + field + '">' + (draft.contact.notes || '') + '</textarea>' +
+          '<div class="flex gap-2"><button type="button" data-back class="h-11 flex-1 rounded-lg border border-themed text-sm font-medium text-body">' + t('common.back') + '</button>' +
+          '<button type="button" data-review class="h-11 flex-1 rounded-lg bg-brand-500 text-sm font-medium text-white transition hover:bg-brand-600">' + t('booking.review') + '</button></div></div>';
+      } else {
+        bookingCol =
+          '<div class="surface-card space-y-4 rounded-2xl border p-5"><div class="flex items-center gap-2 text-success-600">' + icon('check-circle', { size: 20 }) + ' <h3 class="text-base font-semibold">' + t('booking.confirmTitle') + '</h3></div>' +
+          '<dl class="space-y-2 text-sm">' +
+          '<div class="flex justify-between"><dt class="text-muted">' + t('booking.space') + '</dt><dd class="font-medium text-heading">' + space.name + '</dd></div>' +
+          '<div class="flex justify-between"><dt class="text-muted">' + t('booking.date') + '</dt><dd class="font-medium text-heading">' + (draft.date || '') + '</dd></div>' +
+          (draft.startTime ? '<div class="flex justify-between"><dt class="text-muted">' + t('booking.time') + '</dt><dd class="font-medium text-heading">' + draft.startTime + '</dd></div>' : '') +
+          '<div class="flex justify-between"><dt class="text-muted">' + (space.priceUnit === 'dia' ? t('booking.days') : t('booking.hours')) + '</dt><dd class="font-medium text-heading">' + draft.duration + '</dd></div>' +
+          '<div class="flex justify-between"><dt class="text-muted">' + t('booking.name') + '</dt><dd class="font-medium text-heading">' + (draft.contact.name || '') + '</dd></div>' +
+          '<div class="flex justify-between border-t border-themed pt-2 text-base"><dt class="font-semibold text-heading">' + t('booking.total') + '</dt><dd class="font-bold text-brand-600">' + fmt(space.price * draft.duration) + '</dd></div>' +
+          '</dl><button type="button" data-finish class="h-12 w-full rounded-lg bg-brand-500 text-sm font-medium text-white transition hover:bg-brand-600">' + t('booking.confirm') + '</button></div>';
+      }
+
+      document.getElementById('tx-main').innerHTML =
+        '<div class="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">' +
+        UI.breadcrumb([
+          { label: t('nav.home'), href: 'index.html' },
+          { label: t('nav.spaces'), href: 'espacos.html' },
+          { label: t('spaceTypes.' + space.type) },
+        ]) +
+        '<div class="mt-6 grid gap-8 lg:grid-cols-3"><div class="lg:col-span-2">' +
+        '<div class="overflow-hidden rounded-2xl"><img src="' + space.photos[gallery] + '" alt="" class="aspect-[16/10] w-full object-cover"/></div>' +
+        '<div class="mt-3 flex gap-3">' + thumbs + '</div>' +
+        '<div class="mt-8"><span class="inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-3 py-1 text-xs font-medium text-brand-600 dark:bg-brand-500/15 dark:text-brand-400">' + t('spaceTypes.' + space.type) + '</span>' +
+        '<h1 class="mt-3 text-3xl font-bold text-heading">' + t('spaceTypes.' + space.type) + '</h1>' +
+        '<p class="mt-2 flex items-center gap-4 text-sm text-muted"><span class="inline-flex items-center gap-1.5">' + icon('users', { size: 15 }) + ' ' + space.capacity + '</span><span class="inline-flex items-center gap-1.5">' + icon('building', { size: 15 }) + ' ' + space.floor + '</span></p>' +
+        '<p class="mt-5 text-body">' + space.description + '</p>' +
+        '<h2 class="mt-8 text-lg font-semibold text-heading">' + t('spaces.amenitiesTitle') + '</h2><div class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">' + amenities + '</div></div></div>' +
+        '<div class="lg:sticky lg:top-24 lg:self-start">' + bookingCol + '</div></div></div>';
+
+      wireEvents(space);
+    };
+
+    function wireEvents(space) {
+      document.querySelectorAll('[data-thumb]').forEach((b) => b.addEventListener('click', function () { gallery = Number(this.getAttribute('data-thumb')); window.renderPage(); }));
+
+      const dateEl = document.querySelector('[data-bw-date]');
+      if (dateEl) dateEl.addEventListener('change', function () { CW.Booking.setDate(this.value); window.renderPage(); });
+      document.querySelectorAll('[data-bw-slot]').forEach((b) => b.addEventListener('click', function () { CW.Booking.setStartTime(this.getAttribute('data-bw-slot')); window.renderPage(); }));
+      document.querySelectorAll('[data-bw-duration]').forEach((b) => b.addEventListener('click', function () {
+        const delta = Number(this.getAttribute('data-bw-duration'));
+        CW.Booking.setDuration(CW.Booking.get().duration + delta);
+        window.renderPage();
+      }));
+
+      const cont = document.querySelector('[data-continue]');
+      if (cont) cont.addEventListener('click', function () { if (!this.disabled) { step = 1; window.renderPage(); } });
+      const back = document.querySelector('[data-back]');
+      if (back) back.addEventListener('click', function () { step = 0; window.renderPage(); });
+      const review = document.querySelector('[data-review]');
+      if (review) review.addEventListener('click', function () {
+        const draft = CW.Booking.get();
+        if (!draft.contact.name || !draft.contact.email) { UI.notify(UI.t('booking.fillContact'), 'error'); return; }
+        step = 2; window.renderPage();
+      });
+      ['name', 'email', 'phone', 'company', 'notes'].forEach((f) => {
+        const el = document.querySelector('[data-c-' + f + ']');
+        if (el) el.addEventListener('input', function () { CW.Booking.setContact({ [f]: this.value }); });
+      });
+      const finish = document.querySelector('[data-finish]');
+      if (finish) finish.addEventListener('click', function () {
+        UI.notify(UI.t('booking.requestSent'), 'success');
+        CW.Booking.reset();
+        setTimeout(() => { window.location.href = 'espacos.html'; }, 600);
+      });
+    }
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>

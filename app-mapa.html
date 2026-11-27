@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <title>Coworking — Espaços &amp; Reservas</title>
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/cw.js"></script>
+  <script src="assets/js/query.js"></script>
+  <script src="assets/js/icons.js"></script>
+  <script src="assets/js/i18n.js"></script>
+</head>
+<body data-shell="app" data-guard="true">
+  <div id="app"><div id="page"></div></div>
+
+  <script>
+    let typeFilter = 'all';
+    let selectedId = null;
+
+    window.renderPage = function () {
+      const t = UI.t, icon = UI.icon;
+      const st = CW.get();
+      const counts = Query.statusCounts(st.spaces);
+
+      const visible = Query.spacesByType(st.spaces, typeFilter);
+      const floorMap = new Map();
+      for (const s of visible) {
+        if (floorMap.has(s.floor)) floorMap.get(s.floor).push(s);
+        else floorMap.set(s.floor, [s]);
+      }
+
+      const typeOptions = '<option value="all">' + t('map.allTypes') + '</option>' +
+        Query.SPACE_TYPES_ORDER.map((tp) => '<option value="' + tp + '" ' + (typeFilter === tp ? 'selected' : '') + '>' + t('spaceTypes.' + tp) + '</option>').join('');
+
+      const floors = [...floorMap.entries()].map(([floor, list]) =>
+        '<section class="surface-card rounded-2xl border p-5"><div class="mb-4 flex items-center gap-2">' + icon('building', { size: 18, className: 'text-brand-500' }) + '<h3 class="text-base font-semibold text-heading">' + floor + '</h3>' +
+        '<span class="text-xs text-muted">· ' + t('map.spacesCount', { count: list.length }) + '</span></div>' +
+        '<div class="grid grid-cols-4 gap-3 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10">' + list.map((s) => UI.spaceStatusTile(s)).join('') + '</div></section>'
+      ).join('');
+
+      document.getElementById('page').innerHTML =
+        UI.pageHeader({
+          title: t('map.title'), subtitle: t('map.subtitle'),
+          action: UI.filterSelect({ icon: 'layout-grid', attr: 'data-f-type', options: typeOptions }),
+        }) +
+        '<div class="surface-card mb-5 rounded-xl border p-4">' + UI.statusLegend(counts) + '</div>' +
+        '<div class="space-y-6">' + floors + '</div>' +
+        UI.modal('map-modal', {});
+
+      document.querySelector('[data-f-type]').addEventListener('change', function () { typeFilter = this.value; window.renderPage(); });
+      document.querySelectorAll('[data-space-tile]').forEach((b) => b.addEventListener('click', function () { openSpace(Number(this.getAttribute('data-space-tile'))); }));
+    };
+
+    function openSpace(id) {
+      selectedId = id;
+      renderModal();
+      UI.openModal('map-modal');
+    }
+
+    function renderModal() {
+      const t = UI.t, fmt = UI.fmt, st = CW.get();
+      const space = Query.spaceById(st.spaces, selectedId);
+      if (!space) return;
+      const meta = UI.SPACE_STATUS_META[space.status];
+
+      const body =
+        '<div class="space-y-4">' +
+        '<div class="flex items-center justify-between text-sm"><span class="text-muted">' + t('map.currentStatus') + '</span>' + UI.badge(t('spaceStatuses.' + space.status), meta.badge, { dot: true }) + '</div>' +
+        '<div class="flex items-center justify-between text-sm"><span class="text-muted">' + t('spaces.capacity') + '</span><span class="font-medium text-heading">' + space.capacity + '</span></div>' +
+        '<div class="flex items-center justify-between text-sm"><span class="text-muted">' + t('common.price') + '</span><span class="font-medium text-heading">' + fmt(space.price) + '/' + t('priceUnits.' + space.priceUnit) + '</span></div>' +
+        '<div class="grid grid-cols-1 gap-2 pt-2">' +
+        '<button type="button" data-act="reservado" ' + (space.status === 'reservado' ? 'disabled' : '') + ' class="focus-ring inline-flex items-center justify-center gap-2 rounded-lg bg-brand-500 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-brand-600 disabled:opacity-40">' + UI.icon('calendar', { size: 16 }) + ' ' + t('map.actionReserve') + '</button>' +
+        '<button type="button" data-act="ocupado" ' + (space.status === 'ocupado' ? 'disabled' : '') + ' class="focus-ring inline-flex items-center justify-center gap-2 rounded-lg bg-success-500 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-success-600 disabled:opacity-40">' + UI.icon('check-circle', { size: 16 }) + ' ' + t('map.actionCheckIn') + '</button>' +
+        '<button type="button" data-act="livre" ' + (space.status === 'livre' ? 'disabled' : '') + ' class="focus-ring inline-flex items-center justify-center gap-2 rounded-lg border border-themed px-4 py-2.5 text-sm font-medium text-body transition hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-40">' + UI.icon('door-open', { size: 16 }) + ' ' + t('map.actionRelease') + '</button>' +
+        '<button type="button" data-act="manutencao" class="focus-ring inline-flex items-center justify-center gap-2 rounded-lg border border-themed px-4 py-2.5 text-sm font-medium text-muted transition hover:bg-gray-50 dark:hover:bg-gray-800">' + UI.icon('settings', { size: 16 }) + ' ' + t('map.actionMaintenance') + '</button>' +
+        '</div></div>';
+
+      const el = document.getElementById('map-modal');
+      el.outerHTML = UI.modal('map-modal', { title: space.name, subtitle: t('spaceTypes.' + space.type), size: 'sm', body: body });
+      UI.openModal('map-modal');
+
+      const TOAST = { reservado: 'map.reservedToast', ocupado: 'map.checkedInToast', livre: 'map.releasedToast', manutencao: 'map.maintenanceToast' };
+      document.querySelectorAll('#map-modal [data-act]').forEach((b) => b.addEventListener('click', function () {
+        const status = this.getAttribute('data-act');
+        CW.setSpaceStatus(selectedId, status);
+        UI.notify(t(TOAST[status], { name: space.name }), 'success');
+        window.renderPage();
+        openSpace(selectedId);
+      }));
+    }
+  </script>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>
